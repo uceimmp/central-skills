@@ -76,3 +76,31 @@ Command-line options override TOML values; TOML values override environment vari
 By default, customer messages and supplied context are sent to the configured OpenAI-compatible
 provider. Operators should disclose provider processing, retention, and data-use policies to users
 before collection. Do not send passwords, payment-card details, medical records, or other secrets.
+
+## VS Code agent skills
+
+Install the two skills into the current workspace:
+
+```bash
+central-skills install-vscode-skills
+```
+
+Preview the files first:
+
+```bash
+central-skills install-vscode-skills --dry-run
+```
+
+Install for the VS Code user profile:
+
+```bash
+central-skills install-vscode-skills --scope user
+```
+
+Uninstall unchanged packaged files:
+
+```bash
+central-skills uninstall-vscode-skills
+```
+
+Existing modified skill files are not overwritten unless `--force` is explicitly used.

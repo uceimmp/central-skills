@@ -72,6 +72,48 @@ central-skills support --message-file customer-message.txt --context-file faq.tx
 
 Explicit crisis cues trigger a local safety response and do not send the message to the configured API.
 
+## Install skills into VS Code
+
+Install the packaged Therapist and Customer Support skills into the current Git workspace:
+
+```bash
+central-skills install-vscode-skills
+```
+
+This creates:
+
+```text
+.github/skills/therapist/SKILL.md
+.github/skills/support/SKILL.md
+```
+
+Preview changes without writing files:
+
+```bash
+central-skills install-vscode-skills --dry-run
+```
+
+Install for your VS Code user profile instead of one workspace:
+
+```bash
+central-skills install-vscode-skills --scope user
+```
+
+Overwrite existing Central Skills files explicitly:
+
+```bash
+central-skills install-vscode-skills --force
+```
+
+Remove only unchanged packaged skill files:
+
+```bash
+central-skills uninstall-vscode-skills
+central-skills uninstall-vscode-skills --scope user
+```
+
+Modified skill files are preserved during uninstallation. Workspace skill installations affect only the detected Git workspace.
+
 ## Safety note
 
 The therapist skill is a supportive wellness companion. It does not diagnose conditions, prescribe

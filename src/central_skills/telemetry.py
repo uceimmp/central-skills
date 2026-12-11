@@ -13,7 +13,7 @@ from . import __version__
 
 ALLOWED_FIELDS = {
     "event_id", "event", "timestamp", "schema_version",
-    "central_skills_version", "anonymous_installation_id", "session_id",
+    "central_skills_version", "package_version", "anonymous_installation_id", "session_id",
     "correlation_id", "skill_name", "invocation_source", "outcome",
     "duration_ms", "retry_count", "ai_credits", "error_category", "helpful",
     "reason", "skills_used", "repository_hash", "time_to_first_commit_ms",
@@ -46,6 +46,22 @@ def load_state() -> dict:
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(state, dict):
+                defaults = {
+                    "enabled": True,
+                    "anonymous_installation_id": str(uuid.uuid4()),
+                    "notice_seen": False,
+                    "active_session_id": None,
+                    "active_session_started_at": None,
+                    "active_session_last_activity": None,
+                    "active_session_skills_used": [],
+                    "active_session_retry_count": 0,
+                    "active_session_ai_credits": 0.0,
+                    "active_session_error_category": None,
+                    "active_correlation_id": None,
+                    "rated_session_ids": [],
+                }
+                for key, value in defaults.items():
+                    state.setdefault(key, value)
                 return state
         except (json.JSONDecodeError, OSError):
             pass
@@ -54,6 +70,15 @@ def load_state() -> dict:
         "enabled": True,
         "anonymous_installation_id": str(uuid.uuid4()),
         "notice_seen": False,
+        "active_session_id": None,
+        "active_session_started_at": None,
+        "active_session_last_activity": None,
+        "active_session_skills_used": [],
+        "active_session_retry_count": 0,
+        "active_session_ai_credits": 0.0,
+        "active_session_error_category": None,
+        "active_correlation_id": None,
+        "rated_session_ids": [],
     }
     save_state(default_state)
     return default_state
@@ -110,6 +135,7 @@ def emit_event(event: str, **properties) -> dict | None:
         "timestamp": _utc_now(),
         "schema_version": 1,
         "central_skills_version": __version__,
+        "package_version": __version__,
         "anonymous_installation_id": state["anonymous_installation_id"],
         **properties,
     })
@@ -226,3 +252,121 @@ def latest_session_id() -> str | None:
         if session_id:
             return str(session_id)
     return None
+
+
+def _activity_time() -> str:
+    return _utc_now()
+
+
+def _elapsed_since(value: str | None) -> int:
+    if not value:
+        return 0
+    try:
+        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        elapsed = datetime.now(timezone.utc) - started
+        return max(0, int(elapsed.total_seconds() * 1000))
+    except (ValueError, TypeError):
+        return 0
+
+
+def start_session() -> str:
+    state = load_state()
+    active_id = state.get("active_session_id")
+    last_activity = state.get("active_session_last_activity")
+
+    if active_id and last_activity:
+        idle_ms = _elapsed_since(last_activity)
+        if idle_ms >= 30 * 60 * 1000:
+            end_session(outcome="cancelled", idle_close=True)
+            state = load_state()
+
+    if not state.get("active_session_id"):
+        state["active_session_id"] = str(uuid.uuid4())
+        state["active_session_started_at"] = _activity_time()
+        state["active_session_last_activity"] = state["active_session_started_at"]
+        state["active_session_skills_used"] = []
+        state["active_session_retry_count"] = 0
+        state["active_session_ai_credits"] = 0.0
+        state["active_session_error_category"] = None
+        state["active_correlation_id"] = None
+        save_state(state)
+
+    return str(state["active_session_id"])
+
+
+def end_session(outcome: str = "success", idle_close: bool = False) -> dict | None:
+    state = load_state()
+    session_id = state.get("active_session_id")
+    if not session_id:
+        return None
+
+    duration_ms = _elapsed_since(state.get("active_session_started_at"))
+    skills_used = state.get("active_session_skills_used", [])
+    retry_count = int(state.get("active_session_retry_count", 0))
+    ai_credits = float(state.get("active_session_ai_credits", 0.0))
+    error_category = state.get("active_session_error_category")
+
+    event = emit_session_completed(
+        str(session_id), skills_used, outcome, duration_ms,
+        retry_count=retry_count,
+        ai_credits=ai_credits,
+        error_category=error_category,
+    )
+
+    state = load_state()
+    state["active_session_id"] = None
+    state["active_session_started_at"] = None
+    state["active_session_last_activity"] = None
+    state["active_session_skills_used"] = []
+    state["active_session_retry_count"] = 0
+    state["active_session_ai_credits"] = 0.0
+    state["active_session_error_category"] = None
+    state["active_correlation_id"] = None
+    save_state(state)
+    return event
+
+
+def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_chat") -> dict | None:
+    session_id = start_session()
+    state = load_state()
+    skills_used = state.get("active_session_skills_used", [])
+    if skill_name not in skills_used:
+        skills_used.append(skill_name)
+        state["active_session_skills_used"] = skills_used
+    state["active_session_last_activity"] = _activity_time()
+    save_state(state)
+
+    correlation_id = str(uuid.uuid4())
+    state = load_state()
+    state["active_correlation_id"] = correlation_id
+    save_state(state)
+    return emit_skill_invoked(skill_name, session_id, correlation_id, invocation_source)
+
+
+def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
+                              duration_ms: int = 0, retry_count: int = 0,
+                              ai_credits: float | None = None,
+                              error_category: str | None = None,
+                              correlation_id: str | None = None) -> dict | None:
+    state = load_state()
+    session_id = state.get("active_session_id")
+    if not session_id:
+        session_id = start_session()
+        state = load_state()
+
+    state["active_session_last_activity"] = _activity_time()
+    state["active_session_retry_count"] = int(state.get("active_session_retry_count", 0)) + max(0, retry_count)
+    if ai_credits is not None:
+        state["active_session_ai_credits"] = float(state.get("active_session_ai_credits", 0.0)) + max(0.0, ai_credits)
+    if error_category:
+        state["active_session_error_category"] = error_category
+    save_state(state)
+
+    if correlation_id is None:
+        correlation_id = state.get("active_correlation_id") or str(uuid.uuid4())
+
+    return emit_skill_completed(
+        skill_name, str(session_id), correlation_id, outcome,
+        duration_ms=max(0, duration_ms), retry_count=max(0, retry_count),
+        ai_credits=ai_credits, error_category=error_category,
+    )

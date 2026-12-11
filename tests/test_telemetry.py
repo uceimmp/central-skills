@@ -10,6 +10,9 @@ from central_skills.telemetry import (
     emit_skill_completed,
     emit_skill_invoked,
     enable_telemetry,
+    emit_chat_skill_completed,
+    emit_chat_skill_invoked,
+    end_session,
     latest_session_id,
     read_events,
     telemetry_status_text,
@@ -73,6 +76,22 @@ class TelemetryTests(unittest.TestCase):
         emit_skill_invoked("therapist", "session-1", "correlation-1")
         self.assertEqual(clear_events(), 1)
         self.assertEqual(read_events(), [])
+
+    def test_chat_skill_session_lifecycle(self):
+        enable_telemetry()
+        invoked = emit_chat_skill_invoked("support", "vscode_chat")
+        completed = emit_chat_skill_completed(
+            "support", "success", duration_ms=250,
+            retry_count=1, ai_credits=0.25,
+        )
+
+        self.assertEqual(invoked["invocation_source"], "vscode_chat")
+        self.assertEqual(invoked["session_id"], completed["session_id"])
+        self.assertEqual(completed["package_version"], completed["central_skills_version"])
+
+        ended = end_session("success")
+        self.assertIsNotNone(ended)
+        self.assertIn("support", ended["skills_used"])
 
 
 if __name__ == "__main__":

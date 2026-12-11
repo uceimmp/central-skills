@@ -107,7 +107,7 @@ Existing modified skill files are not overwritten unless `--force` is explicitly
 
 ## Local telemetry POC
 
-Version 0.4.0 stores append-only local JSONL telemetry in `~/.central-skills/telemetry/`.
+Version 0.5.0 stores append-only local JSONL telemetry in `~/.central-skills/telemetry/`.
 Telemetry is enabled by default for POC use.
 
 ```bash
@@ -121,3 +121,13 @@ central-skills telemetry clear
 Events include skill name, package version, anonymous IDs, outcome, duration, retry count,
 AI credits when available, and error category. They do not include prompts, responses, code,
 file paths, repository names, secrets, commit contents, or diff content.
+
+For VS Code chat usage, installed skill templates emit privacy-safe lifecycle commands:
+
+```bash
+central-skills telemetry skill-start --skill therapist --source vscode_chat
+central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 18420
+central-skills telemetry session-end --outcome success
+```
+
+Sessions remain active for 30 minutes of inactivity. Starting a chat skill after inactivity automatically closes the prior session.

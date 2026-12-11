@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Added VS Code chat skill start/completion telemetry commands.
+- Added explicit and inactivity-aware local session lifecycle tracking.
+- Added `telemetry session-start` and `telemetry session-end`.
+- Added package-version and session fields to local events.
+- Updated installed skill templates with privacy-safe lifecycle instructions.
+
 ## 0.4.0
 
 - Added a local JSONL telemetry POC with skill lifecycle events.

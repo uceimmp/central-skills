@@ -19,6 +19,10 @@ from .telemetry import (
     emit_session_rated,
     emit_skill_completed,
     emit_skill_invoked,
+    emit_chat_skill_invoked,
+    emit_chat_skill_completed,
+    start_session,
+    end_session,
     events_path,
     telemetry_status_text,
     latest_session_id,
@@ -93,6 +97,24 @@ def _base_parser() -> argparse.ArgumentParser:
 
     telemetry_commands.add_parser("clear", help="Delete collected local telemetry events")
 
+    chat_start = telemetry_commands.add_parser("skill-start", help="Record an in-chat skill invocation")
+    chat_start.add_argument("--skill", dest="chat_skill_name", required=True)
+    chat_start.add_argument("--source", default="vscode_chat")
+
+    chat_complete = telemetry_commands.add_parser("skill-complete", help="Record an in-chat skill completion")
+    chat_complete.add_argument("--skill", dest="chat_skill_name", required=True)
+    chat_complete.add_argument("--outcome", choices=("success", "failure", "cancelled"), required=True)
+    chat_complete.add_argument("--duration-ms", type=int, default=0)
+    chat_complete.add_argument("--retry-count", type=int, default=0)
+    chat_complete.add_argument("--ai-credits", type=float)
+    chat_complete.add_argument("--error-category")
+    chat_complete.add_argument("--correlation-id")
+
+    telemetry_commands.add_parser("session-start", help="Start or continue a local chat session")
+
+    session_end = telemetry_commands.add_parser("session-end", help="End the local chat session")
+    session_end.add_argument("--outcome", choices=("success", "failure", "cancelled"), default="success")
+
     return parser
 
 
@@ -122,12 +144,42 @@ def main(argv: list[str] | None = None) -> int:
                 for event in read_events():
                     print(json.dumps(event, sort_keys=True))
             elif action == "rate":
-                session_id = latest_session_id()
-                if not session_id:
+                active_session_id = latest_session_id()
+                if not active_session_id:
                     raise ValueError("No local session is available to rate")
                 helpful = args.helpful == "yes"
-                emit_session_rated(session_id, helpful, args.reason)
+                emit_session_rated(active_session_id, helpful, args.reason)
                 print("Session rating recorded locally")
+            elif action == "skill-start":
+                event = emit_chat_skill_invoked(args.chat_skill_name, args.source)
+                if event:
+                    print(f"Skill session: {event['session_id']}")
+                    print(f"Correlation ID: {event['correlation_id']}")
+                else:
+                    print("Telemetry is disabled")
+            elif action == "skill-complete":
+                event = emit_chat_skill_completed(
+                    args.chat_skill_name,
+                    outcome=args.outcome,
+                    duration_ms=args.duration_ms,
+                    retry_count=args.retry_count,
+                    ai_credits=args.ai_credits,
+                    error_category=args.error_category,
+                    correlation_id=args.correlation_id,
+                )
+                if event:
+                    print(f"Skill completed: {event['correlation_id']}")
+                else:
+                    print("Telemetry is disabled")
+            elif action == "session-start":
+                active_session_id = start_session()
+                print(f"Session started: {active_session_id}")
+            elif action == "session-end":
+                event = end_session(outcome=args.outcome)
+                if event:
+                    print(f"Session ended: {event['session_id']}")
+                else:
+                    print("No active local session")
             return 0
 
         if skill_session:
@@ -194,7 +246,6 @@ def main(argv: list[str] | None = None) -> int:
                 emit_skill_completed(args.skill, session_id, correlation_id, "success", duration_ms)
                 emit_session_completed(session_id, (args.skill,), "success", duration_ms)
                 return 0
-
             system_prompt = THERAPIST_SYSTEM_PROMPT
             messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": message}]
         else:

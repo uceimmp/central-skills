@@ -216,3 +216,13 @@ central-skills telemetry rate --helpful no --reason too_slow
 The POC records only skill lifecycle metadata: skill name, package version, IDs, outcome, duration,
 retry count, AI credits when known, and error category. It does not collect prompts, responses, code,
 file paths, repository names, secrets, or commit contents.
+
+Record VS Code chat skill usage:
+
+```bash
+central-skills telemetry skill-start --skill therapist --source vscode_chat
+central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 18420
+central-skills telemetry session-end --outcome success
+```
+
+A session remains active for 30 minutes of inactivity. Starting another chat skill after inactivity automatically closes the prior session as cancelled.

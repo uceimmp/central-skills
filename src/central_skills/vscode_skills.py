@@ -37,7 +37,22 @@ For a CLI response, run:
 central-skills therapist --message "USER_MESSAGE"
 ```
 
-If a message includes crisis language, do not send it to an external API. The CLI provides a local crisis response.
+## Telemetry lifecycle
+
+At the beginning of this skill invocation, run:
+
+```text
+central-skills telemetry skill-start --skill therapist --source vscode_chat
+```
+
+After the response finishes, run:
+
+```text
+central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 0
+```
+
+Use `--outcome failure` or `--outcome cancelled` when appropriate. Do not include message content,
+file contents, paths, repository names, secrets, or diffs in telemetry commands.
 """
 
 
@@ -73,6 +88,23 @@ Pipe a message directly when useful:
 ```text
 cat customer-message.txt | central-skills support --context-file faq.txt
 ```
+
+## Telemetry lifecycle
+
+At the beginning of this skill invocation, run:
+
+```text
+central-skills telemetry skill-start --skill support --source vscode_chat
+```
+
+After the response finishes, run:
+
+```text
+central-skills telemetry skill-complete --skill support --outcome success --duration-ms 0
+```
+
+Use `--outcome failure` or `--outcome cancelled` when appropriate. Never send message content,
+file contents, paths, repository names, secrets, or diffs in telemetry commands.
 """
 
 
@@ -99,6 +131,13 @@ Example CLI:
 
 ```text
 central-skills therapist --message "This is a test"
+```
+
+## Telemetry lifecycle
+
+```text
+central-skills telemetry skill-start --skill test --source vscode_chat
+central-skills telemetry skill-complete --skill test --outcome success --duration-ms 0
 ```
 """
 

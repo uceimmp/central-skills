@@ -17,6 +17,9 @@ from central_skills.telemetry import (
     latest_session_id,
     read_events,
     telemetry_status_text,
+    install_git_hook,
+    uninstall_git_hook,
+    record_git_commit,
 )
 
 
@@ -137,6 +140,29 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(completed["context_tokens"], 39000)
         self.assertEqual(completed["context_limit"], 1000000)
         self.assertEqual(completed["total_tokens"], 600)
+
+    def test_git_hook_and_commit_attribution(self):
+        enable_telemetry()
+        with tempfile.TemporaryDirectory() as tmp:
+            import subprocess
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
+
+            hook = install_git_hook(tmp)
+            self.assertTrue(hook.exists())
+            self.assertIn("CENTRAL-SKILLS TELEMETRY", hook.read_text(encoding="utf-8"))
+
+            invoked = emit_chat_skill_invoked("support", "vscode_chat")
+            end_session("success")
+
+            event = record_git_commit(tmp)
+            self.assertIsNotNone(event)
+            self.assertEqual(event["event"], "git_commit_detected")
+            self.assertEqual(event["session_id"], invoked["session_id"])
+            self.assertTrue(event["commit_detected"])
+            self.assertTrue(uninstall_git_hook(tmp))
+            os.chdir(old_cwd)
 
 
 if __name__ == "__main__":

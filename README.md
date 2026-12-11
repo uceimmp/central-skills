@@ -233,3 +233,15 @@ central-skills telemetry session-cost --cost 1.65 --phase after
 ```
 
 The event payload calculates `session_cost_delta = session_cost_after - session_cost_before`. Credit values are customer-observed snapshots; provider token counts are accepted only when supplied by the customer or provider.
+
+Record Git commit attribution:
+
+```bash
+central-skills telemetry git-hook-install
+central-skills telemetry git-commit --workspace /path/to/repository
+central-skills telemetry git-hook-uninstall
+```
+
+The post-commit hook emits `git_commit_detected` within a 24-hour skill-session attribution window.
+It records only a privacy-safe repository hash, session/skill IDs, timing, and medium confidence.
+It does not store commit names, messages, hashes, file paths, diffs, or code.

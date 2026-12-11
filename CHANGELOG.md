@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Added privacy-safe Git commit attribution for skill sessions.
+- Added `telemetry git-hook-install`, `git-hook-uninstall`, and `git-commit` commands.
+- Emits `git_commit_detected` with time-to-first-commit and medium attribution confidence.
+
 ## 0.8.0
 
 - Added before/after session-cost snapshots and cost delta calculation.

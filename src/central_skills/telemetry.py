@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -68,6 +70,9 @@ def load_state() -> dict:
                     "completed_correlation_ids": [],
                     "active_skill_attempt_counts": {},
                     "rated_session_ids": [],
+                    "active_repository_hash": None,
+                    "active_skill_name": None,
+                    "pending_commit_attributions": [],
                 }
                 for key, value in defaults.items():
                     state.setdefault(key, value)
@@ -95,6 +100,9 @@ def load_state() -> dict:
         "completed_correlation_ids": [],
         "active_skill_attempt_counts": {},
         "rated_session_ids": [],
+        "active_repository_hash": None,
+        "active_skill_name": None,
+        "pending_commit_attributions": [],
     }
     save_state(default_state)
     return default_state
@@ -344,6 +352,10 @@ def start_session() -> str:
         state["context_limit"] = None
         state["completed_correlation_ids"] = []
         state["active_skill_attempt_counts"] = {}
+        state["rated_session_ids"] = []
+        state["active_repository_hash"] = None
+        state["active_skill_name"] = None
+        state["pending_commit_attributions"] = []
         save_state(state)
 
     return str(state["active_session_id"])
@@ -381,6 +393,19 @@ def end_session(outcome: str = "success", idle_close: bool = False) -> dict | No
     )
 
     state = load_state()
+    pending = state.get("pending_commit_attributions", [])
+    if state.get("active_session_started_at"):
+        pending.append({
+            "session_id": str(session_id),
+            "correlation_id": state.get("active_correlation_id"),
+            "skill_name": state.get("active_skill_name"),
+            "repository_hash": state.get("active_repository_hash"),
+            "started_at": state.get("active_session_started_at"),
+            "commit_detected": False,
+        })
+        state["pending_commit_attributions"] = pending[-20:] 
+        save_state(state)
+
     state["active_session_id"] = None
     state["active_session_started_at"] = None
     state["active_session_last_activity"] = None
@@ -396,6 +421,9 @@ def end_session(outcome: str = "success", idle_close: bool = False) -> dict | No
     state["context_limit"] = None
     state["completed_correlation_ids"] = []
     state["active_skill_attempt_counts"] = {}
+    state["rated_session_ids"] = []
+    state["active_repository_hash"] = None
+    state["active_skill_name"] = None
     save_state(state)
     return event
 
@@ -426,6 +454,9 @@ def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_ch
         state["context_tokens"] = context_tokens
     if context_limit is not None:
         state["context_limit"] = context_limit
+
+    state["active_repository_hash"] = repository_hash()
+    state["active_skill_name"] = skill_name
 
     save_state(state)
     return emit_skill_invoked(skill_name, session_id, correlation_id, invocation_source)
@@ -551,3 +582,133 @@ def record_session_snapshot(session_cost: float | None = None,
         "context_tokens": state.get("context_tokens"),
         "context_limit": state.get("context_limit"),
     }
+
+
+def repository_hash(workspace: str | Path | None = None) -> str | None:
+    """Return a salted-free SHA-256 hash of the Git root path, never its name."""
+    cwd = Path(workspace).expanduser().resolve() if workspace else Path.cwd()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=cwd,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        root = Path(result.stdout.strip()).resolve()
+        return hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def record_git_commit(workspace: str | Path | None = None) -> dict | None:
+    """Record the first commit in a 24-hour skill session attribution window."""
+    state = load_state()
+    repo_hash = repository_hash(workspace)
+    if not repo_hash:
+        return None
+
+    pending = state.get("pending_commit_attributions", [])
+    now = datetime.now(timezone.utc)
+
+    for item in pending:
+        if item.get("commit_detected"):
+            continue
+        if item.get("repository_hash") != repo_hash:
+            continue
+
+        try:
+            started = datetime.fromisoformat(str(item["started_at"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError, TypeError):
+            continue
+
+        elapsed_ms = max(0, int((now - started).total_seconds() * 1000))
+        if elapsed_ms > 24 * 60 * 60 * 1000:
+            continue
+
+        item["commit_detected"] = True
+        state["pending_commit_attributions"] = pending
+        save_state(state)
+
+        return emit_event(
+            "git_commit_detected",
+            session_id=item.get("session_id"),
+            correlation_id=item.get("correlation_id"),
+            skill_name=item.get("skill_name"),
+            repository_hash=repo_hash,
+            commit_detected=True,
+            time_to_first_commit_ms=elapsed_ms,
+            attribution_confidence="medium",
+        )
+
+    return None
+
+
+def install_git_hook(workspace: str | Path | None = None) -> Path:
+    cwd = Path(workspace).expanduser().resolve() if workspace else Path.cwd()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-dir"], cwd=cwd, check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        git_dir = Path(result.stdout.strip())
+        if not git_dir.is_absolute():
+            git_dir = (cwd / git_dir).resolve()
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError("The current workspace is not a Git repository") from exc
+
+    hook = git_dir / "hooks" / "post-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+
+    marker_start = "# BEGIN CENTRAL-SKILLS TELEMETRY"
+    marker_end = "# END CENTRAL-SKILLS TELEMETRY"
+    block = (
+        f"{marker_start}\n"
+        "central-skills telemetry git-commit --workspace \"$(git rev-parse --show-toplevel)\" >/dev/null 2>&1 || true\n"
+        f"{marker_end}\n"
+    )
+
+    existing = hook.read_text(encoding="utf-8") if hook.exists() else ""
+    if marker_start in existing:
+        before, _, after = existing.partition(marker_start)
+        _, _, after_end = after.partition(marker_end)
+        existing = before + block + after_end
+    else:
+        existing = existing.rstrip() + ("\n\n" if existing else "") + block
+
+    hook.write_text(existing, encoding="utf-8")
+    hook.chmod(hook.stat().st_mode | 0o111)
+    return hook.resolve()
+
+
+def uninstall_git_hook(workspace: str | Path | None = None) -> bool:
+    cwd = Path(workspace).expanduser().resolve() if workspace else Path.cwd()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-dir"], cwd=cwd, check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        git_dir = Path(result.stdout.strip())
+        if not git_dir.is_absolute():
+            git_dir = (cwd / git_dir).resolve()
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError("The current workspace is not a Git repository") from exc
+
+    hook = git_dir / "hooks" / "post-commit"
+    if not hook.exists():
+        return False
+
+    marker_start = "# BEGIN CENTRAL-SKILLS TELEMETRY"
+    marker_end = "# END CENTRAL-SKILLS TELEMETRY"
+    existing = hook.read_text(encoding="utf-8")
+    if marker_start not in existing:
+        return False
+
+    before, _, after = existing.partition(marker_start)
+    _, found_end, after_end = after.partition(marker_end)
+    if not found_end:
+        return False
+
+    hook.write_text((before + after_end).rstrip() + "\n", encoding="utf-8")
+    return True

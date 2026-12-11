@@ -29,6 +29,9 @@ from .telemetry import (
     read_events,
     export_events,
     record_session_snapshot,
+    install_git_hook,
+    uninstall_git_hook,
+    record_git_commit,
 )
 from .vscode_skills import catalog_entries, format_catalog, install_skills, uninstall_skills
 
@@ -139,6 +142,15 @@ def _base_parser() -> argparse.ArgumentParser:
     session_cost.add_argument("--context-tokens", type=int)
     session_cost.add_argument("--context-limit", type=int)
 
+    git_hook_install = telemetry_commands.add_parser("git-hook-install", help="Install a post-commit hook")
+    git_hook_install.add_argument("--workspace", help="Git workspace path")
+
+    git_hook_uninstall = telemetry_commands.add_parser("git-hook-uninstall", help="Remove the Central post-commit hook")
+    git_hook_uninstall.add_argument("--workspace", help="Git workspace path")
+
+    git_commit = telemetry_commands.add_parser("git-commit", help="Record a Git commit attribution event")
+    git_commit.add_argument("--workspace", help="Git workspace path")
+
     return parser
 
 
@@ -237,6 +249,18 @@ def main(argv: list[str] | None = None) -> int:
                     phase=args.phase,
                 )
                 print(json.dumps(snapshot, sort_keys=True))
+            elif action == "git-hook-install":
+                hook = install_git_hook(args.workspace)
+                print(f"Git hook installed: {hook}")
+            elif action == "git-hook-uninstall":
+                removed = uninstall_git_hook(args.workspace)
+                print("Git hook removed" if removed else "No Central Git hook found")
+            elif action == "git-commit":
+                event = record_git_commit(args.workspace)
+                if event:
+                    print("Git commit attribution recorded")
+                else:
+                    print("No attributable skill session found")
             return 0
 
         if skill_session:

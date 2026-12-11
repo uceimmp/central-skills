@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Added a skill catalog with top-item ranking and interactive selection.
+- Added `list-vscode-skills` for text and JSON catalog output.
+- Added `--skill` for explicit single or repeated skill installation.
+- Added `--all` to install prominent and hidden skills.
+- Added the explicitly invocable hidden `test` skill.
+
 ## 0.2.0
 
 - Added `install-vscode-skills` for workspace and user-profile skill installation.

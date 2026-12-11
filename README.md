@@ -114,6 +114,34 @@ central-skills uninstall-vscode-skills --scope user
 
 Modified skill files are preserved during uninstallation. Workspace skill installations affect only the detected Git workspace.
 
+List the top skills and optionally select one interactively:
+
+```bash
+central-skills list-vscode-skills
+```
+
+For automation or a noninteractive terminal:
+
+```bash
+central-skills list-vscode-skills --no-prompt
+central-skills list-vscode-skills --json
+```
+
+Install one specific skill:
+
+```bash
+central-skills install-vscode-skills --skill test
+central-skills install-vscode-skills --skill therapist --skill support
+```
+
+Install every catalog skill, including hidden skills:
+
+```bash
+central-skills install-vscode-skills --all
+```
+
+Hidden skills are explicitly invocable in VS Code with a slash command such as `/test`, but are not automatically selected by model discovery.
+
 ## Safety note
 
 The therapist skill is a supportive wellness companion. It does not diagnose conditions, prescribe

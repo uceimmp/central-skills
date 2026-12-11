@@ -76,10 +76,41 @@ cat customer-message.txt | central-skills support --context-file faq.txt
 """
 
 
-SKILLS = {
-    "therapist": THERAPIST_SKILL,
-    "support": SUPPORT_SKILL,
+TEST_SKILL = """---
+name: test
+description: "Run a simple Central Skills capability test and confirm that VS Code skill discovery and CLI invocation work. Use only when the user explicitly asks to test, verify, or try the Central Skills integration."
+argument-hint: "Describe what should be tested"
+user-invocable: true
+disable-model-invocation: true
+---
+
+# Central Skills Test
+
+Use this hidden skill only after the customer explicitly selects or invokes it.
+
+## Procedure
+
+1. Confirm the user's test request.
+2. Return a concise result that identifies this as the `test` skill.
+3. Verify that the customer can invoke `central-skills` normally.
+4. Do not make external API calls or change files unless the user explicitly asks.
+
+Example CLI:
+
+```text
+central-skills therapist --message "This is a test"
+```
+"""
+
+
+CATALOG = {
+    "therapist": {"content": THERAPIST_SKILL, "prominent": True, "rank": 1},
+    "support": {"content": SUPPORT_SKILL, "prominent": True, "rank": 2},
+    "test": {"content": TEST_SKILL, "prominent": False, "rank": 3},
 }
+
+SKILLS = {name: entry["content"] for name, entry in CATALOG.items()}
+DEFAULT_SKILLS = tuple(name for name, entry in CATALOG.items() if entry["prominent"])
 
 
 def find_workspace_root(start: Path | None = None) -> Path:
@@ -104,12 +135,26 @@ def skill_destination(scope: str, workspace: Path | None = None) -> Path:
 
 
 def install_skills(scope: str = "workspace", *, workspace: Path | None = None,
-                   dry_run: bool = False, force: bool = False) -> list[tuple[Path, str]]:
-    """Install packaged skills and return (path, status) tuples."""
+                   dry_run: bool = False, force: bool = False,
+                   skill_names: tuple[str, ...] | list[str] | None = None,
+                   all_skills: bool = False) -> list[tuple[Path, str]]:
+    """Install prominent defaults, everything, or explicitly selected skills."""
     destination = skill_destination(scope, workspace)
     changes: list[tuple[Path, str]] = []
 
-    for name, content in SKILLS.items():
+    if all_skills:
+        names = tuple(CATALOG)
+    elif skill_names is not None:
+        names = tuple(skill_names)
+    else:
+        names = DEFAULT_SKILLS
+
+    unknown = [name for name in names if name not in CATALOG]
+    if unknown:
+        raise ValueError("Unknown skill(s): " + ", ".join(unknown))
+
+    for name in names:
+        content = CATALOG[name]["content"]
         target = destination / name / "SKILL.md"
         if target.exists():
             existing = target.read_text(encoding="utf-8")
@@ -157,3 +202,26 @@ def uninstall_skills(scope: str = "workspace", *, workspace: Path | None = None,
                 pass
 
     return changes
+
+
+def catalog_entries() -> list[dict]:
+    """Return catalog entries ordered for the Top 10 experience."""
+    return [
+        {
+            "name": name,
+            "prominent": entry["prominent"],
+            "rank": entry["rank"],
+        }
+        for name, entry in sorted(CATALOG.items(), key=lambda item: item[1]["rank"])
+    ]
+
+
+def format_catalog(entries: list[dict] | None = None) -> str:
+    """Format a numbered catalog for technical and nontechnical users."""
+    rows = entries if entries is not None else catalog_entries()
+    lines = ["Central Skills catalog:"]
+    for index, entry in enumerate(rows[:10], start=1):
+        label = "Prominent" if entry["prominent"] else "Hidden / selected explicitly"
+        lines.append(f"  {index}. {entry['name']} - {label}")
+    lines.append("\nInstall a skill: central-skills install-vscode-skills --skill <name>")
+    return "\n".join(lines)

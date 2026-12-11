@@ -1,0 +1,118 @@
+# Central Skills
+
+A Python CLI package containing two customer-callable skills:
+
+- `therapist`: supportive wellness chat, not diagnosis or clinical treatment
+- `support`: customer support answers grounded in optional supplied context
+
+## Install
+
+For local development:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+For PyPI installation:
+
+```bash
+python -m pip install central-skills
+```
+
+## Configure
+
+Set an OpenAI-compatible API key:
+
+```bash
+export CENTRAL_SKILLS_API_KEY="your-key"
+export CENTRAL_SKILLS_MODEL="gpt-4o-mini"
+export CENTRAL_SKILLS_BASE_URL="https://api.openai.com/v1"
+```
+
+Optional TOML configuration:
+
+```toml
+api_key = "your-key"
+model = "gpt-4o-mini"
+base_url = "https://api.openai.com/v1"
+```
+
+Pass `--config central-skills.example.toml`, or set `CENTRAL_SKILLS_CONFIG`.
+CLI values override TOML values, then environment variables.
+
+## Usage
+
+Supportive wellness chat:
+
+```bash
+central-skills therapist --message "I am feeling overwhelmed about work"
+```
+
+Pipe a message:
+
+```bash
+printf "I am stressed" | central-skills therapist
+```
+
+Customer support with product context:
+
+```bash
+central-skills support \
+  --message "How do I reset the password?" \
+  --context-file docs/faq.txt
+```
+
+Read a message from a file:
+
+```bash
+central-skills support --message-file customer-message.txt --context-file faq.txt
+```
+
+Explicit crisis cues trigger a local safety response and do not send the message to the configured API.
+
+## Safety note
+
+The therapist skill is a supportive wellness companion. It does not diagnose conditions, prescribe
+or alter treatment, replace professional care, or provide a regulated clinical service. For immediate
+danger, users should contact local emergency services or an appropriate crisis service.
+
+## Test
+
+```bash
+python -m unittest discover -s tests
+```
+
+## Publishing
+
+Prepare and validate release artifacts:
+
+```bash
+python -m pip install --upgrade build twine
+python -m unittest discover -s tests
+python -m build
+python -m twine check dist/*
+```
+
+The automated GitHub workflow publishes distributions when a GitHub Release is published.
+See `docs/PUBLISHING.md` for trusted-publishing setup and release verification.
+
+## Customer interaction
+
+After publication, a customer installs the CLI and configures their own provider key:
+
+```bash
+python -m pip install central-skills
+export CENTRAL_SKILLS_API_KEY="your-provider-key"
+central-skills therapist --message "I feel overwhelmed today"
+central-skills support --message "How do I reset my password?" --context-file faq.txt
+```
+
+A file or stdin can provide the message:
+
+```bash
+cat customer-message.txt | central-skills support --context-file faq.txt
+```
+
+See `docs/CUSTOMER_GUIDE.md` for privacy, configuration, crisis behavior, and support examples.

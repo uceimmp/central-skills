@@ -370,3 +370,30 @@ def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
         duration_ms=max(0, duration_ms), retry_count=max(0, retry_count),
         ai_credits=ai_credits, error_category=error_category,
     )
+
+
+def export_events(destination: str | Path | None = None) -> tuple[Path, int]:
+    """Copy local JSONL events into a workspace-visible file."""
+    if destination is None:
+        try:
+            from .vscode_skills import find_workspace_root
+            root = find_workspace_root()
+        except (ImportError, OSError):
+            root = Path.cwd()
+        target = root / ".central-skills" / "telemetry" / "events.jsonl"
+    else:
+        target = Path(destination).expanduser()
+        if target.is_dir() or str(target).endswith(os.sep):
+            target = target / "events.jsonl"
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    source = events_path()
+    if source.exists():
+        target.write_bytes(source.read_bytes())
+        count = len(read_events())
+    else:
+        target.write_text("", encoding="utf-8")
+        count = 0
+
+    return target.resolve(), count

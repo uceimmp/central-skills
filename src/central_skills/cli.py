@@ -27,6 +27,7 @@ from .telemetry import (
     telemetry_status_text,
     latest_session_id,
     read_events,
+    export_events,
 )
 from .vscode_skills import catalog_entries, format_catalog, install_skills, uninstall_skills
 
@@ -97,6 +98,9 @@ def _base_parser() -> argparse.ArgumentParser:
 
     telemetry_commands.add_parser("clear", help="Delete collected local telemetry events")
 
+    export = telemetry_commands.add_parser("export", help="Export local JSONL events into the workspace")
+    export.add_argument("--path", help="Custom destination file or directory")
+
     chat_start = telemetry_commands.add_parser("skill-start", help="Record an in-chat skill invocation")
     chat_start.add_argument("--skill", dest="chat_skill_name", required=True)
     chat_start.add_argument("--source", default="vscode_chat")
@@ -114,6 +118,7 @@ def _base_parser() -> argparse.ArgumentParser:
 
     session_end = telemetry_commands.add_parser("session-end", help="End the local chat session")
     session_end.add_argument("--outcome", choices=("success", "failure", "cancelled"), default="success")
+    session_end.add_argument("--export", action="store_true", help="Export events into the current workspace")
 
     return parser
 
@@ -143,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
             elif action == "show":
                 for event in read_events():
                     print(json.dumps(event, sort_keys=True))
+            elif action == "export":
+                target, count = export_events(args.path)
+                print(f"Exported {count} telemetry events to {target}")
             elif action == "rate":
                 active_session_id = latest_session_id()
                 if not active_session_id:
@@ -178,6 +186,9 @@ def main(argv: list[str] | None = None) -> int:
                 event = end_session(outcome=args.outcome)
                 if event:
                     print(f"Session ended: {event['session_id']}")
+                    if args.export:
+                        target, count = export_events()
+                        print(f"Exported {count} telemetry events to {target}")
                 else:
                     print("No active local session")
             return 0
@@ -246,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
                 emit_skill_completed(args.skill, session_id, correlation_id, "success", duration_ms)
                 emit_session_completed(session_id, (args.skill,), "success", duration_ms)
                 return 0
+
             system_prompt = THERAPIST_SYSTEM_PROMPT
             messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": message}]
         else:

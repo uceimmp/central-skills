@@ -107,7 +107,7 @@ Existing modified skill files are not overwritten unless `--force` is explicitly
 
 ## Local telemetry POC
 
-Version 0.5.0 stores append-only local JSONL telemetry in `~/.central-skills/telemetry/`.
+Version 0.6.0 stores append-only local JSONL telemetry in `~/.central-skills/telemetry/`.
 Telemetry is enabled by default for POC use.
 
 ```bash
@@ -131,3 +131,12 @@ central-skills telemetry session-end --outcome success
 ```
 
 Sessions remain active for 30 minutes of inactivity. Starting a chat skill after inactivity automatically closes the prior session.
+
+To make telemetry visible in VS Code, export it into the current workspace:
+
+```bash
+central-skills telemetry export
+central-skills telemetry session-end --outcome success --export
+```
+
+The default destination is `.central-skills/telemetry/events.jsonl`. Use `--path` for a custom destination.

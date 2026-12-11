@@ -13,6 +13,7 @@ from central_skills.telemetry import (
     emit_chat_skill_completed,
     emit_chat_skill_invoked,
     end_session,
+    export_events,
     latest_session_id,
     read_events,
     telemetry_status_text,
@@ -92,6 +93,17 @@ class TelemetryTests(unittest.TestCase):
         ended = end_session("success")
         self.assertIsNotNone(ended)
         self.assertIn("support", ended["skills_used"])
+
+    def test_export_events_to_custom_file(self):
+        enable_telemetry()
+        emit_skill_invoked("support", "session-1", "correlation-1")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = os.path.join(tmp, "events.jsonl")
+            target, count = export_events(destination)
+            self.assertEqual(count, 1)
+            self.assertTrue(target.exists())
+            self.assertIn("skill_invoked", target.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -53,6 +53,12 @@ central-skills telemetry skill-complete --skill therapist --outcome success --du
 
 Use `--outcome failure` or `--outcome cancelled` when appropriate. Do not include message content,
 file contents, paths, repository names, secrets, or diffs in telemetry commands.
+
+At session end, export events for VS Code:
+
+```text
+central-skills telemetry session-end --outcome success --export
+```
 """
 
 
@@ -105,6 +111,12 @@ central-skills telemetry skill-complete --skill support --outcome success --dura
 
 Use `--outcome failure` or `--outcome cancelled` when appropriate. Never send message content,
 file contents, paths, repository names, secrets, or diffs in telemetry commands.
+
+At session end, export events for VS Code:
+
+```text
+central-skills telemetry session-end --outcome success --export
+```
 """
 
 
@@ -138,6 +150,7 @@ central-skills therapist --message "This is a test"
 ```text
 central-skills telemetry skill-start --skill test --source vscode_chat
 central-skills telemetry skill-complete --skill test --outcome success --duration-ms 0
+central-skills telemetry session-end --outcome success --export
 ```
 """
 

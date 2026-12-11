@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Added `central-skills telemetry export`.
+- Added `--export` to `telemetry session-end`.
+- Exports default to `.central-skills/telemetry/events.jsonl`.
+
 ## 0.5.0
 
 - Added VS Code chat skill start/completion telemetry commands.

@@ -222,7 +222,26 @@ Record VS Code chat skill usage:
 ```bash
 central-skills telemetry skill-start --skill therapist --source vscode_chat
 central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 18420
-central-skills telemetry session-end --outcome success
+central-skills session-end --outcome success
 ```
 
 A session remains active for 30 minutes of inactivity. Starting another chat skill after inactivity automatically closes the prior session as cancelled.
+
+Export telemetry into the current workspace:
+
+```bash
+central-skills telemetry export
+central-skills telemetry session-end --outcome success --export
+```
+
+Default file:
+
+```text
+.central-skills/telemetry/events.jsonl
+```
+
+Custom destination:
+
+```bash
+central-skills telemetry export --path telemetry/events.jsonl
+```

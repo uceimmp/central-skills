@@ -28,6 +28,7 @@ from .telemetry import (
     latest_session_id,
     read_events,
     export_events,
+    record_session_snapshot,
 )
 from .vscode_skills import catalog_entries, format_catalog, install_skills, uninstall_skills
 
@@ -104,6 +105,9 @@ def _base_parser() -> argparse.ArgumentParser:
     chat_start = telemetry_commands.add_parser("skill-start", help="Record an in-chat skill invocation")
     chat_start.add_argument("--skill", dest="chat_skill_name", required=True)
     chat_start.add_argument("--source", default="vscode_chat")
+    chat_start.add_argument("--session-cost", type=float)
+    chat_start.add_argument("--context-tokens", type=int)
+    chat_start.add_argument("--context-limit", type=int)
 
     chat_complete = telemetry_commands.add_parser("skill-complete", help="Record an in-chat skill completion")
     chat_complete.add_argument("--skill", dest="chat_skill_name", required=True)
@@ -111,14 +115,29 @@ def _base_parser() -> argparse.ArgumentParser:
     chat_complete.add_argument("--duration-ms", type=int, default=0)
     chat_complete.add_argument("--retry-count", type=int, default=0)
     chat_complete.add_argument("--ai-credits", type=float)
+    chat_complete.add_argument("--input-tokens", type=int)
+    chat_complete.add_argument("--output-tokens", type=int)
+    chat_complete.add_argument("--total-tokens", type=int)
     chat_complete.add_argument("--error-category")
     chat_complete.add_argument("--correlation-id")
+    chat_complete.add_argument("--session-cost", type=float)
+    chat_complete.add_argument("--context-tokens", type=int)
+    chat_complete.add_argument("--context-limit", type=int)
 
     telemetry_commands.add_parser("session-start", help="Start or continue a local chat session")
 
     session_end = telemetry_commands.add_parser("session-end", help="End the local chat session")
     session_end.add_argument("--outcome", choices=("success", "failure", "cancelled"), default="success")
     session_end.add_argument("--export", action="store_true", help="Export events into the current workspace")
+    session_end.add_argument("--session-cost", type=float)
+    session_end.add_argument("--context-tokens", type=int)
+    session_end.add_argument("--context-limit", type=int)
+
+    session_cost = telemetry_commands.add_parser("session-cost", help="Record a VS Code session cost/context snapshot")
+    session_cost.add_argument("--cost", type=float, required=True)
+    session_cost.add_argument("--phase", choices=("before", "after"), default="after")
+    session_cost.add_argument("--context-tokens", type=int)
+    session_cost.add_argument("--context-limit", type=int)
 
     return parser
 
@@ -159,7 +178,13 @@ def main(argv: list[str] | None = None) -> int:
                 emit_session_rated(active_session_id, helpful, args.reason)
                 print("Session rating recorded locally")
             elif action == "skill-start":
-                event = emit_chat_skill_invoked(args.chat_skill_name, args.source)
+                event = emit_chat_skill_invoked(
+                    args.chat_skill_name,
+                    args.source,
+                    session_cost=args.session_cost,
+                    context_tokens=args.context_tokens,
+                    context_limit=args.context_limit,
+                )
                 if event:
                     print(f"Skill session: {event['session_id']}")
                     print(f"Correlation ID: {event['correlation_id']}")
@@ -172,8 +197,14 @@ def main(argv: list[str] | None = None) -> int:
                     duration_ms=args.duration_ms,
                     retry_count=args.retry_count,
                     ai_credits=args.ai_credits,
+                    input_tokens=args.input_tokens,
+                    output_tokens=args.output_tokens,
+                    total_tokens=args.total_tokens,
                     error_category=args.error_category,
                     correlation_id=args.correlation_id,
+                    session_cost_after=args.session_cost,
+                    context_tokens=args.context_tokens,
+                    context_limit=args.context_limit,
                 )
                 if event:
                     print(f"Skill completed: {event['correlation_id']}")
@@ -183,6 +214,13 @@ def main(argv: list[str] | None = None) -> int:
                 active_session_id = start_session()
                 print(f"Session started: {active_session_id}")
             elif action == "session-end":
+                if args.session_cost is not None:
+                    record_session_snapshot(
+                        session_cost=args.session_cost,
+                        context_tokens=args.context_tokens,
+                        context_limit=args.context_limit,
+                        phase="after",
+                    )
                 event = end_session(outcome=args.outcome)
                 if event:
                     print(f"Session ended: {event['session_id']}")
@@ -191,6 +229,14 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"Exported {count} telemetry events to {target}")
                 else:
                     print("No active local session")
+            elif action == "session-cost":
+                snapshot = record_session_snapshot(
+                    session_cost=args.cost,
+                    context_tokens=args.context_tokens,
+                    context_limit=args.context_limit,
+                    phase=args.phase,
+                )
+                print(json.dumps(snapshot, sort_keys=True))
             return 0
 
         if skill_session:

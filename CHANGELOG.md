@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Added before/after session-cost snapshots and cost delta calculation.
+- Added context-token and context-limit snapshots.
+- Added optional input, output, and total token counts.
+- Added standalone `telemetry session-cost` snapshots.
+- Added cost/context fields to skill and session completion events.
+
 ## 0.7.0
 
 - Chat skill duration is measured automatically from skill start to first completion.

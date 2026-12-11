@@ -15,7 +15,9 @@ ALLOWED_FIELDS = {
     "event_id", "event", "timestamp", "schema_version",
     "central_skills_version", "package_version", "anonymous_installation_id", "session_id",
     "correlation_id", "skill_name", "invocation_source", "outcome",
-    "duration_ms", "retry_count", "ai_credits", "error_category", "helpful",
+    "duration_ms", "retry_count", "ai_credits", "input_tokens", "output_tokens", "total_tokens",
+    "context_tokens", "context_limit", "session_cost_before", "session_cost_after", "session_cost_delta",
+    "error_category", "helpful",
     "reason", "skills_used", "repository_hash", "time_to_first_commit_ms",
     "attribution_confidence", "commit_detected",
 }
@@ -59,6 +61,10 @@ def load_state() -> dict:
                     "active_session_error_category": None,
                     "active_correlation_id": None,
                     "active_correlation_started_at": None,
+                    "session_cost_before": None,
+                    "session_cost_after": None,
+                    "context_tokens": None,
+                    "context_limit": None,
                     "completed_correlation_ids": [],
                     "active_skill_attempt_counts": {},
                     "rated_session_ids": [],
@@ -82,6 +88,10 @@ def load_state() -> dict:
         "active_session_error_category": None,
         "active_correlation_id": None,
         "active_correlation_started_at": None,
+        "session_cost_before": None,
+        "session_cost_after": None,
+        "context_tokens": None,
+        "context_limit": None,
         "completed_correlation_ids": [],
         "active_skill_attempt_counts": {},
         "rated_session_ids": [],
@@ -167,7 +177,14 @@ def emit_skill_invoked(skill_name: str, session_id: str, correlation_id: str,
 def emit_skill_completed(skill_name: str, session_id: str, correlation_id: str,
                          outcome: str, duration_ms: int, retry_count: int = 0,
                          ai_credits: float | None = None,
-                         error_category: str | None = None) -> dict | None:
+                         input_tokens: int | None = None,
+                         output_tokens: int | None = None,
+                         total_tokens: int | None = None,
+                         error_category: str | None = None,
+                         session_cost_before: float | None = None,
+                         session_cost_after: float | None = None,
+                         context_tokens: int | None = None,
+                         context_limit: int | None = None) -> dict | None:
     return emit_event(
         "skill_completed",
         skill_name=skill_name,
@@ -177,6 +194,15 @@ def emit_skill_completed(skill_name: str, session_id: str, correlation_id: str,
         duration_ms=max(0, duration_ms),
         retry_count=max(0, retry_count),
         ai_credits=ai_credits,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        session_cost_before=session_cost_before,
+        session_cost_after=session_cost_after,
+        session_cost_delta=round(session_cost_after - session_cost_before, 6)
+        if session_cost_before is not None and session_cost_after is not None else None,
+        context_tokens=context_tokens,
+        context_limit=context_limit,
         error_category=error_category,
     )
 
@@ -184,7 +210,14 @@ def emit_skill_completed(skill_name: str, session_id: str, correlation_id: str,
 def emit_session_completed(session_id: str, skills_used: Iterable[str], outcome: str,
                            duration_ms: int, retry_count: int = 0,
                            ai_credits: float | None = None,
-                           error_category: str | None = None) -> dict | None:
+                           input_tokens: int | None = None,
+                           output_tokens: int | None = None,
+                           total_tokens: int | None = None,
+                           error_category: str | None = None,
+                           session_cost_before: float | None = None,
+                           session_cost_after: float | None = None,
+                           context_tokens: int | None = None,
+                           context_limit: int | None = None) -> dict | None:
     return emit_event(
         "session_completed",
         session_id=session_id,
@@ -193,6 +226,15 @@ def emit_session_completed(session_id: str, skills_used: Iterable[str], outcome:
         duration_ms=max(0, duration_ms),
         retry_count=max(0, retry_count),
         ai_credits=ai_credits,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        session_cost_before=session_cost_before,
+        session_cost_after=session_cost_after,
+        session_cost_delta=(session_cost_after - session_cost_before)
+        if session_cost_before is not None and session_cost_after is not None else None,
+        context_tokens=context_tokens,
+        context_limit=context_limit,
         error_category=error_category,
     )
 
@@ -296,6 +338,10 @@ def start_session() -> str:
         state["active_session_error_category"] = None
         state["active_correlation_id"] = None
         state["active_correlation_started_at"] = None
+        state["session_cost_before"] = None
+        state["session_cost_after"] = None
+        state["context_tokens"] = None
+        state["context_limit"] = None
         state["completed_correlation_ids"] = []
         state["active_skill_attempt_counts"] = {}
         save_state(state)
@@ -312,14 +358,26 @@ def end_session(outcome: str = "success", idle_close: bool = False) -> dict | No
     duration_ms = _elapsed_since(state.get("active_session_started_at"))
     skills_used = state.get("active_session_skills_used", [])
     retry_count = int(state.get("active_session_retry_count", 0))
-    ai_credits = float(state.get("active_session_ai_credits", 0.0))
+    ai_credits_value = float(state.get("active_session_ai_credits", 0.0))
+    ai_credits = ai_credits_value if ai_credits_value > 0 else None
     error_category = state.get("active_session_error_category")
+    session_cost_before = state.get("session_cost_before")
+    session_cost_after = state.get("session_cost_after")
+    context_tokens = state.get("context_tokens")
+    context_limit = state.get("context_limit")
 
     event = emit_session_completed(
         str(session_id), skills_used, outcome, duration_ms,
         retry_count=retry_count,
         ai_credits=ai_credits,
+        input_tokens=None,
+        output_tokens=None,
+        total_tokens=None,
         error_category=error_category,
+        session_cost_before=session_cost_before,
+        session_cost_after=session_cost_after,
+        context_tokens=context_tokens,
+        context_limit=context_limit,
     )
 
     state = load_state()
@@ -332,13 +390,20 @@ def end_session(outcome: str = "success", idle_close: bool = False) -> dict | No
     state["active_session_error_category"] = None
     state["active_correlation_id"] = None
     state["active_correlation_started_at"] = None
+    state["session_cost_before"] = None
+    state["session_cost_after"] = None
+    state["context_tokens"] = None
+    state["context_limit"] = None
     state["completed_correlation_ids"] = []
     state["active_skill_attempt_counts"] = {}
     save_state(state)
     return event
 
 
-def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_chat") -> dict | None:
+def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_chat",
+                           session_cost: float | None = None,
+                           context_tokens: int | None = None,
+                           context_limit: int | None = None) -> dict | None:
     session_id = start_session()
     state = load_state()
     skills_used = state.get("active_session_skills_used", [])
@@ -354,6 +419,14 @@ def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_ch
     state["active_session_last_activity"] = _activity_time()
     state["active_correlation_id"] = correlation_id
     state["active_correlation_started_at"] = _activity_time()
+
+    if session_cost is not None and state.get("session_cost_before") is None:
+        state["session_cost_before"] = session_cost
+    if context_tokens is not None:
+        state["context_tokens"] = context_tokens
+    if context_limit is not None:
+        state["context_limit"] = context_limit
+
     save_state(state)
     return emit_skill_invoked(skill_name, session_id, correlation_id, invocation_source)
 
@@ -361,8 +434,14 @@ def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_ch
 def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
                               duration_ms: int = 0, retry_count: int = 0,
                               ai_credits: float | None = None,
+                              input_tokens: int | None = None,
+                              output_tokens: int | None = None,
+                              total_tokens: int | None = None,
                               error_category: str | None = None,
-                              correlation_id: str | None = None) -> dict | None:
+                              correlation_id: str | None = None,
+                              session_cost_after: float | None = None,
+                              context_tokens: int | None = None,
+                              context_limit: int | None = None) -> dict | None:
     state = load_state()
     session_id = state.get("active_session_id")
     if not session_id:
@@ -391,6 +470,12 @@ def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
         state["active_session_ai_credits"] = float(state.get("active_session_ai_credits", 0.0)) + max(0.0, ai_credits)
     if error_category:
         state["active_session_error_category"] = error_category
+    if session_cost_after is not None:
+        state["session_cost_after"] = session_cost_after
+    if context_tokens is not None:
+        state["context_tokens"] = context_tokens
+    if context_limit is not None:
+        state["context_limit"] = context_limit
     save_state(state)
 
     ai_credits_value = float(state.get("active_session_ai_credits", 0.0))
@@ -399,7 +484,15 @@ def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
     return emit_skill_completed(
         skill_name, str(session_id), correlation_id, outcome,
         duration_ms=duration_ms, retry_count=retry_count,
-        ai_credits=ai_credits, error_category=error_category,
+        ai_credits=ai_credits,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        error_category=error_category,
+        session_cost_before=state.get("session_cost_before"),
+        session_cost_after=state.get("session_cost_after"),
+        context_tokens=state.get("context_tokens"),
+        context_limit=state.get("context_limit"),
     )
 
 
@@ -428,3 +521,33 @@ def export_events(destination: str | Path | None = None) -> tuple[Path, int]:
         count = 0
 
     return target.resolve(), count
+
+
+def record_session_snapshot(session_cost: float | None = None,
+                           context_tokens: int | None = None,
+                           context_limit: int | None = None,
+                           phase: str = "before") -> dict:
+    """Record a customer-visible session cost/context snapshot."""
+    session_id = start_session()
+    state = load_state()
+
+    if session_cost is not None:
+        if phase == "before" and state.get("session_cost_before") is None:
+            state["session_cost_before"] = session_cost
+        elif phase == "after":
+            state["session_cost_after"] = session_cost
+
+    if context_tokens is not None:
+        state["context_tokens"] = context_tokens
+    if context_limit is not None:
+        state["context_limit"] = context_limit
+
+    state["active_session_last_activity"] = _activity_time()
+    save_state(state)
+    return {
+        "session_id": session_id,
+        "session_cost_before": state.get("session_cost_before"),
+        "session_cost_after": state.get("session_cost_after"),
+        "context_tokens": state.get("context_tokens"),
+        "context_limit": state.get("context_limit"),
+    }

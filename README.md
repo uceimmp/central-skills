@@ -220,28 +220,16 @@ file paths, repository names, secrets, or commit contents.
 Record VS Code chat skill usage:
 
 ```bash
-central-skills telemetry skill-start --skill therapist --source vscode_chat
-central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 18420
-central-skills session-end --outcome success
+central-skills telemetry skill-start --skill therapist --source vscode_chat --session-cost 1.5 --context-tokens 39000 --context-limit 1000000
+central-skills telemetry skill-complete --skill therapist --outcome success --session-cost 1.65 --input-tokens 420 --output-tokens 180 --total-tokens 600
+central-skills telemetry session-end --outcome success --session-cost 1.65 --context-tokens 39000 --context-limit 1000000 --export
 ```
 
-A session remains active for 30 minutes of inactivity. Starting another chat skill after inactivity automatically closes the prior session as cancelled.
-
-Export telemetry into the current workspace:
+Record a snapshot separately:
 
 ```bash
-central-skills telemetry export
-central-skills telemetry session-end --outcome success --export
+central-skills telemetry session-cost --cost 1.5 --phase before --context-tokens 39000 --context-limit 1000000
+central-skills telemetry session-cost --cost 1.65 --phase after
 ```
 
-Default file:
-
-```text
-.central-skills/telemetry/events.jsonl
-```
-
-Custom destination:
-
-```bash
-central-skills telemetry export --path telemetry/events.jsonl
-```
+The event payload calculates `session_cost_delta = session_cost_after - session_cost_before`. Credit values are customer-observed snapshots; provider token counts are accepted only when supplied by the customer or provider.

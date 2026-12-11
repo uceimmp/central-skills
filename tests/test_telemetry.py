@@ -120,6 +120,24 @@ class TelemetryTests(unittest.TestCase):
         self.assertGreater(completed["duration_ms"], 0)
         self.assertEqual(invoked["session_id"], completed["session_id"])
 
+    def test_session_cost_and_context_delta(self):
+        enable_telemetry()
+        emit_chat_skill_invoked(
+            "support", "vscode_chat", session_cost=1.5,
+            context_tokens=39000, context_limit=1000000,
+        )
+        completed = emit_chat_skill_completed(
+            "support", "success", session_cost_after=1.65,
+            input_tokens=420, output_tokens=180, total_tokens=600,
+        )
+
+        self.assertEqual(completed["session_cost_before"], 1.5)
+        self.assertEqual(completed["session_cost_after"], 1.65)
+        self.assertAlmostEqual(completed["session_cost_delta"], 0.15)
+        self.assertEqual(completed["context_tokens"], 39000)
+        self.assertEqual(completed["context_limit"], 1000000)
+        self.assertEqual(completed["total_tokens"], 600)
+
 
 if __name__ == "__main__":
     unittest.main()

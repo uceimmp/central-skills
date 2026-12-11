@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Chat skill duration is measured automatically from skill start to first completion.
+- Duplicate completions for one correlation ID are suppressed.
+- Session completion now reports real session duration and only known aggregate values.
+- VS Code skill templates report completion once and omit hard-coded duration zero.
+
 ## 0.6.0
 
 - Added `central-skills telemetry export`.

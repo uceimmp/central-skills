@@ -48,7 +48,7 @@ central-skills telemetry skill-start --skill therapist --source vscode_chat
 After the response finishes, run:
 
 ```text
-central-skills telemetry skill-complete --skill therapist --outcome success --duration-ms 0
+central-skills telemetry skill-complete --skill therapist --outcome success
 ```
 
 Use `--outcome failure` or `--outcome cancelled` when appropriate. Do not include message content,
@@ -106,7 +106,7 @@ central-skills telemetry skill-start --skill support --source vscode_chat
 After the response finishes, run:
 
 ```text
-central-skills telemetry skill-complete --skill support --outcome success --duration-ms 0
+central-skills telemetry skill-complete --skill support --outcome success
 ```
 
 Use `--outcome failure` or `--outcome cancelled` when appropriate. Never send message content,
@@ -149,7 +149,7 @@ central-skills therapist --message "This is a test"
 
 ```text
 central-skills telemetry skill-start --skill test --source vscode_chat
-central-skills telemetry skill-complete --skill test --outcome success --duration-ms 0
+central-skills telemetry skill-complete --skill test --outcome success
 central-skills telemetry session-end --outcome success --export
 ```
 """

@@ -58,6 +58,9 @@ def load_state() -> dict:
                     "active_session_ai_credits": 0.0,
                     "active_session_error_category": None,
                     "active_correlation_id": None,
+                    "active_correlation_started_at": None,
+                    "completed_correlation_ids": [],
+                    "active_skill_attempt_counts": {},
                     "rated_session_ids": [],
                 }
                 for key, value in defaults.items():
@@ -78,6 +81,9 @@ def load_state() -> dict:
         "active_session_ai_credits": 0.0,
         "active_session_error_category": None,
         "active_correlation_id": None,
+        "active_correlation_started_at": None,
+        "completed_correlation_ids": [],
+        "active_skill_attempt_counts": {},
         "rated_session_ids": [],
     }
     save_state(default_state)
@@ -289,6 +295,9 @@ def start_session() -> str:
         state["active_session_ai_credits"] = 0.0
         state["active_session_error_category"] = None
         state["active_correlation_id"] = None
+        state["active_correlation_started_at"] = None
+        state["completed_correlation_ids"] = []
+        state["active_skill_attempt_counts"] = {}
         save_state(state)
 
     return str(state["active_session_id"])
@@ -322,6 +331,9 @@ def end_session(outcome: str = "success", idle_close: bool = False) -> dict | No
     state["active_session_ai_credits"] = 0.0
     state["active_session_error_category"] = None
     state["active_correlation_id"] = None
+    state["active_correlation_started_at"] = None
+    state["completed_correlation_ids"] = []
+    state["active_skill_attempt_counts"] = {}
     save_state(state)
     return event
 
@@ -333,12 +345,15 @@ def emit_chat_skill_invoked(skill_name: str, invocation_source: str = "vscode_ch
     if skill_name not in skills_used:
         skills_used.append(skill_name)
         state["active_session_skills_used"] = skills_used
-    state["active_session_last_activity"] = _activity_time()
-    save_state(state)
+
+    attempt_counts = state.get("active_skill_attempt_counts", {})
+    attempt_counts[skill_name] = int(attempt_counts.get(skill_name, 0)) + 1
+    state["active_skill_attempt_counts"] = attempt_counts
 
     correlation_id = str(uuid.uuid4())
-    state = load_state()
+    state["active_session_last_activity"] = _activity_time()
     state["active_correlation_id"] = correlation_id
+    state["active_correlation_started_at"] = _activity_time()
     save_state(state)
     return emit_skill_invoked(skill_name, session_id, correlation_id, invocation_source)
 
@@ -354,20 +369,36 @@ def emit_chat_skill_completed(skill_name: str, outcome: str = "success",
         session_id = start_session()
         state = load_state()
 
+    if correlation_id is None:
+        correlation_id = state.get("active_correlation_id") or str(uuid.uuid4())
+
+    completed = state.get("completed_correlation_ids", [])
+    if correlation_id in completed:
+        return None
+
+    if duration_ms <= 0:
+        duration_ms = _elapsed_since(state.get("active_correlation_started_at"))
+
+    attempt_counts = state.get("active_skill_attempt_counts", {})
+    inferred_retry = max(0, int(attempt_counts.get(skill_name, 1)) - 1)
+    retry_count = max(retry_count, inferred_retry)
+
+    completed.append(str(correlation_id))
+    state["completed_correlation_ids"] = completed
     state["active_session_last_activity"] = _activity_time()
-    state["active_session_retry_count"] = int(state.get("active_session_retry_count", 0)) + max(0, retry_count)
+    state["active_session_retry_count"] = int(state.get("active_session_retry_count", 0)) + retry_count
     if ai_credits is not None:
         state["active_session_ai_credits"] = float(state.get("active_session_ai_credits", 0.0)) + max(0.0, ai_credits)
     if error_category:
         state["active_session_error_category"] = error_category
     save_state(state)
 
-    if correlation_id is None:
-        correlation_id = state.get("active_correlation_id") or str(uuid.uuid4())
+    ai_credits_value = float(state.get("active_session_ai_credits", 0.0))
+    ai_credits = ai_credits_value if ai_credits_value > 0 else None
 
     return emit_skill_completed(
         skill_name, str(session_id), correlation_id, outcome,
-        duration_ms=max(0, duration_ms), retry_count=max(0, retry_count),
+        duration_ms=duration_ms, retry_count=retry_count,
         ai_credits=ai_credits, error_category=error_category,
     )
 

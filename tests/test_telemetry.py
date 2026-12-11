@@ -105,6 +105,21 @@ class TelemetryTests(unittest.TestCase):
             self.assertTrue(target.exists())
             self.assertIn("skill_invoked", target.read_text(encoding="utf-8"))
 
+    def test_chat_completion_is_exactly_once_and_measures_duration(self):
+        enable_telemetry()
+        invoked = emit_chat_skill_invoked("support", "vscode_chat")
+
+        import time
+        time.sleep(0.02)
+
+        completed = emit_chat_skill_completed("support", "success")
+        duplicate = emit_chat_skill_completed("support", "success")
+
+        self.assertIsNotNone(completed)
+        self.assertIsNone(duplicate)
+        self.assertGreater(completed["duration_ms"], 0)
+        self.assertEqual(invoked["session_id"], completed["session_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

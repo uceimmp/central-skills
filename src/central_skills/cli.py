@@ -3,11 +3,27 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+import uuid
 from pathlib import Path
 
 from .api import APIError, chat_completion
 from .config import load_config, setting
 from .prompts import CRISIS_RESPONSE, SUPPORT_SYSTEM_PROMPT, THERAPIST_SYSTEM_PROMPT, needs_crisis_response
+from .telemetry import (
+    classify_error,
+    clear_events,
+    disable_telemetry,
+    enable_telemetry,
+    emit_session_completed,
+    emit_session_rated,
+    emit_skill_completed,
+    emit_skill_invoked,
+    events_path,
+    telemetry_status_text,
+    latest_session_id,
+    read_events,
+)
 from .vscode_skills import catalog_entries, format_catalog, install_skills, uninstall_skills
 
 
@@ -60,7 +76,23 @@ def _base_parser() -> argparse.ArgumentParser:
     catalog.add_argument("--json", action="store_true", help="Print the catalog as JSON")
     catalog.add_argument("--scope", choices=("workspace", "user"), default="workspace")
     catalog.add_argument("--no-prompt", action="store_true", help="Do not ask for a catalog selection")
-    
+
+    telemetry = subcommands.add_parser("telemetry", help="Manage local telemetry")
+    telemetry_commands = telemetry.add_subparsers(dest="telemetry_action", required=True)
+    telemetry_commands.add_parser("status", help="Show local telemetry status")
+    telemetry_commands.add_parser("enable", help="Enable local telemetry")
+    telemetry_commands.add_parser("disable", help="Disable local telemetry")
+    telemetry_commands.add_parser("show", help="Show collected local events")
+
+    rate = telemetry_commands.add_parser("rate", help="Rate the most recent local session")
+    rate.add_argument("--helpful", choices=("yes", "no"), required=True)
+    rate.add_argument("--reason", choices=(
+        "more_accurate", "faster", "lower_cost", "better_guidance",
+        "could_not_complete", "wrong", "too_slow", "unclear",
+    ))
+
+    telemetry_commands.add_parser("clear", help="Delete collected local telemetry events")
+
     return parser
 
 
@@ -68,7 +100,39 @@ def main(argv: list[str] | None = None) -> int:
     parser = _base_parser()
     args = parser.parse_args(argv)
 
+    skill_session = args.skill in ("therapist", "support")
+    session_id = str(uuid.uuid4()) if skill_session else ""
+    correlation_id = str(uuid.uuid4()) if skill_session else ""
+    started_at = time.perf_counter() if skill_session else 0.0
+
     try:
+        if args.skill == "telemetry":
+            action = args.telemetry_action
+            if action == "status":
+                print(telemetry_status_text())
+            elif action == "enable":
+                enable_telemetry()
+                print("Telemetry enabled")
+            elif action == "disable":
+                disable_telemetry()
+                print("Telemetry disabled")
+            elif action == "clear":
+                print(f"Cleared {clear_events()} local telemetry events")
+            elif action == "show":
+                for event in read_events():
+                    print(json.dumps(event, sort_keys=True))
+            elif action == "rate":
+                session_id = latest_session_id()
+                if not session_id:
+                    raise ValueError("No local session is available to rate")
+                helpful = args.helpful == "yes"
+                emit_session_rated(session_id, helpful, args.reason)
+                print("Session rating recorded locally")
+            return 0
+
+        if skill_session:
+            emit_skill_invoked(args.skill, session_id, correlation_id, "cli")
+
         if args.skill == "list-vscode-skills":
             entries = catalog_entries()
             if args.json:
@@ -98,9 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.skill == "install-vscode-skills":
             if args.all_skills and args.skills:
                 raise ValueError("Use --all or --skill, not both")
-            changes = install_skills(args.scope, dry_run=args.dry_run, force=args.force,
-                                     skill_names=tuple(args.skills) if args.skills else None,
-                                     all_skills=args.all_skills)
+            changes = install_skills(
+                args.scope,
+                dry_run=args.dry_run,
+                force=args.force,
+                skill_names=tuple(args.skills) if args.skills else None,
+                all_skills=args.all_skills,
+            )
             for path, status in changes:
                 print(f"{status}: {path}")
             return 0
@@ -122,7 +190,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.skill == "therapist":
             if needs_crisis_response(message):
                 print(CRISIS_RESPONSE)
+                duration_ms = int((time.perf_counter() - started_at) * 1000)
+                emit_skill_completed(args.skill, session_id, correlation_id, "success", duration_ms)
+                emit_session_completed(session_id, (args.skill,), "success", duration_ms)
                 return 0
+
             system_prompt = THERAPIST_SYSTEM_PROMPT
             messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": message}]
         else:
@@ -136,9 +208,31 @@ def main(argv: list[str] | None = None) -> int:
             raise APIError("Missing API key. Set CENTRAL_SKILLS_API_KEY or configure api_key in TOML.")
 
         print(chat_completion(base_url, api_key, model, messages))
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        emit_skill_completed(args.skill, session_id, correlation_id, "success", duration_ms)
+        emit_session_completed(session_id, (args.skill,), "success", duration_ms)
         return 0
+
     except (APIError, FileNotFoundError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        if skill_session:
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
+            error_category = classify_error(exc)
+            emit_skill_completed(
+                args.skill,
+                session_id,
+                correlation_id,
+                "failure",
+                duration_ms,
+                error_category=error_category,
+            )
+            emit_session_completed(
+                session_id,
+                (args.skill,),
+                "failure",
+                duration_ms,
+                error_category=error_category,
+            )
         return 1
 
 

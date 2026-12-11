@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Added a local JSONL telemetry POC with skill lifecycle events.
+- Added `telemetry status`, `enable`, `disable`, `show`, `clear`, and `rate` commands.
+- Added anonymous installation, session, and correlation IDs.
+- Added privacy-safe allowlisting for prompts, code, paths, and secrets.
+
 ## 0.3.0
 
 - Added a skill catalog with top-item ranking and interactive selection.

@@ -186,3 +186,33 @@ cat customer-message.txt | central-skills support --context-file faq.txt
 ```
 
 See `docs/CUSTOMER_GUIDE.md` for privacy, configuration, crisis behavior, and support examples.
+
+## Local telemetry POC
+
+Telemetry is enabled by default for this POC and stores append-only JSONL events locally:
+
+```text
+~/.central-skills/telemetry/events.jsonl
+~/.central-skills/telemetry/state.json
+```
+
+Control telemetry with:
+
+```bash
+central-skills telemetry status
+central-skills telemetry disable
+central-skills telemetry enable
+central-skills telemetry show
+central-skills telemetry clear
+```
+
+Rate the latest completed local session:
+
+```bash
+central-skills telemetry rate --helpful yes --reason more_accurate
+central-skills telemetry rate --helpful no --reason too_slow
+```
+
+The POC records only skill lifecycle metadata: skill name, package version, IDs, outcome, duration,
+retry count, AI credits when known, and error category. It does not collect prompts, responses, code,
+file paths, repository names, secrets, or commit contents.

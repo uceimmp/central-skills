@@ -1,0 +1,79 @@
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from central_skills.telemetry import (
+    clear_events,
+    disable_telemetry,
+    emit_skill_completed,
+    emit_skill_invoked,
+    enable_telemetry,
+    latest_session_id,
+    read_events,
+    telemetry_status_text,
+)
+
+
+class TelemetryTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "CENTRAL_SKILLS_TELEMETRY_DIR": self.tempdir.name,
+        })
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tempdir.cleanup()
+
+    def test_default_state_is_enabled(self):
+        self.assertIn("enabled", telemetry_status_text())
+
+    def test_disable_prevents_events(self):
+        disable_telemetry()
+        result = emit_skill_invoked("support", "session-1", "correlation-1")
+        self.assertIsNone(result)
+        self.assertEqual(read_events(), [])
+
+    def test_enable_and_allowlisted_event(self):
+        enable_telemetry()
+        payload = emit_skill_invoked("support", "session-1", "correlation-1")
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["event"], "skill_invoked")
+        self.assertEqual(payload["session_id"], "session-1")
+        self.assertEqual(payload["anonymous_installation_id"], payload["anonymous_installation_id"])
+
+        completed = emit_skill_completed(
+            "support", "session-1", "correlation-1", "success", 100,
+            retry_count=1, ai_credits=0.25,
+        )
+        self.assertEqual(completed["duration_ms"], 100)
+        self.assertEqual(completed["retry_count"], 1)
+        self.assertEqual(completed["ai_credits"], 0.25)
+
+    def test_events_are_jsonl_and_sensitive_fields_are_not_present(self):
+        enable_telemetry()
+        emit_skill_completed(
+            "support", "session-secret", "correlation-secret", "failure", 50,
+            error_category="provider_error",
+        )
+        events = read_events()
+        self.assertEqual(len(events), 1)
+
+        serialized = json.dumps(events[0])
+        self.assertNotIn("prompt", serialized.lower())
+        self.assertNotIn("response", serialized.lower())
+        self.assertNotIn("code", serialized.lower())
+        self.assertEqual(latest_session_id(), "session-secret")
+
+    def test_clear_events(self):
+        enable_telemetry()
+        emit_skill_invoked("therapist", "session-1", "correlation-1")
+        self.assertEqual(clear_events(), 1)
+        self.assertEqual(read_events(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

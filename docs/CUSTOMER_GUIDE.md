@@ -104,3 +104,20 @@ central-skills uninstall-vscode-skills
 ```
 
 Existing modified skill files are not overwritten unless `--force` is explicitly used.
+
+## Local telemetry POC
+
+Version 0.4.0 stores append-only local JSONL telemetry in `~/.central-skills/telemetry/`.
+Telemetry is enabled by default for POC use.
+
+```bash
+central-skills telemetry status
+central-skills telemetry disable
+central-skills telemetry enable
+central-skills telemetry show
+central-skills telemetry clear
+```
+
+Events include skill name, package version, anonymous IDs, outcome, duration, retry count,
+AI credits when available, and error category. They do not include prompts, responses, code,
+file paths, repository names, secrets, commit contents, or diff content.
